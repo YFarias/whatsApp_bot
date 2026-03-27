@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Disparador WhatsApp - Suporte TI</title>
+    <style>
+      :root {
+        --bg: #f2f6fb;
+        --panel: #ffffff;
+        --text: #1f2937;
+        --muted: #6b7280;
+        --brand: #0b5ed7;
+        --ok: #0f766e;
+        --err: #b91c1c;
+        --border: #dbe3ee;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: linear-gradient(140deg, #eef5ff, #f8fbff);
+        color: var(--text);
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      }
+
+      .container {
+        max-width: 900px;
+        margin: 32px auto;
+        padding: 0 16px;
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 4px 18px rgba(30, 41, 59, 0.08);
+      }
+
+      h1 {
+        margin-top: 0;
+        margin-bottom: 8px;
+      }
+
+      p {
+        margin-top: 0;
+        color: var(--muted);
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 16px 0 8px;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 120px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 14px;
+        resize: vertical;
+      }
+
+      button {
+        margin-top: 16px;
+        background: var(--brand);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 10px 16px;
+        font-size: 15px;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.7;
+        cursor: not-allowed;
+      }
+
+      .connection {
+        margin: 16px 0;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        background: #f8fbff;
+      }
+
+      .status-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 4px 10px;
+      }
+
+      .badge-pending {
+        background: #e0ecff;
+        color: #1d4ed8;
+      }
+
+      .badge-ok {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      .badge-err {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      .status-help {
+        margin: 8px 0 0;
+        color: var(--muted);
+      }
+
+      .qr-box {
+        margin-top: 10px;
+      }
+
+      .qr-box img {
+        width: 240px;
+        max-width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: #fff;
+        padding: 6px;
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      .log {
+        margin-top: 20px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: #fbfdff;
+        padding: 12px;
+        min-height: 150px;
+        max-height: 300px;
+        overflow-y: auto;
+        font-family: Consolas, Monaco, monospace;
+        font-size: 13px;
+        white-space: pre-wrap;
+      }
+
+      .ok {
+        color: var(--ok);
+      }
+
+      .err {
+        color: var(--err);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <section class="card">
+        <h1>Automacao WhatsApp - Suporte TI</h1>
+        <p>
+          Use <code>{{nome}}</code> na mensagem para personalizar por contato.
+        </p>
+
+        <div class="connection">
+          <div class="status-row">
+            <strong>Status WhatsApp:</strong>
+            <span id="statusBadge" class="badge badge-pending">Inicializando...</span>
+          </div>
+          <p id="statusHelp" class="status-help">
+            Aguarde o QR Code para autenticar ou a confirmação de conexão.
+          </p>
+          <div id="qrBox" class="qr-box hidden">
+            <img id="qrImage" alt="QR Code para autenticação no WhatsApp" />
+          </div>
+        </div>
+
+        <label for="mensagem">Mensagem padrao</label>
+        <textarea id="mensagem">Ola {{nome}}, aqui e do suporte de TI. Poderia confirmar se o problema foi resolvido?</textarea>
+
+        <label for="contatos">Contatos (JSON)</label>
+        <textarea id="contatos">[
+  { "nome": "Fulano", "numero": "5511999999999" },
+  { "nome": "Ciclano", "numero": "5511888888888" }
+]</textarea>
+
+        <button id="enviarBtn">Disparar Mensagens</button>
+
+        <div id="log" class="log"></div>
+      </section>
+    </main>
+
+    <script>
+      const btn = document.getElementById("enviarBtn");
+      const logEl = document.getElementById("log");
+      const mensagemEl = document.getElementById("mensagem");
+      const contatosEl = document.getElementById("contatos");
+      const statusBadgeEl = document.getElementById("statusBadge");
+      const statusHelpEl = document.getElementById("statusHelp");
+      const qrBoxEl = document.getElementById("qrBox");
+      const qrImageEl = document.getElementById("qrImage");
+      let isWhatsAppReady = false;
+      let sendingInProgress = false;
+
+      function log(message, type = "") {
+        const line = document.createElement("div");
+        if (type) line.className = type;
+        line.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function getStatusView(state, ready) {
+        if (state === "awaiting_qr") {
+          return {
+            label: "Aguardando QR",
+            help: "Escaneie o QR Code abaixo com o WhatsApp do celular.",
+            badgeClass: "badge badge-pending",
+          };
+        }
+
+        if (ready || state === "ready") {
+          return {
+            label: "Conectado",
+            help: "Cliente pronto para envio de mensagens.",
+            badgeClass: "badge badge-ok",
+          };
+        }
+
+        if (state === "authenticated") {
+          return {
+            label: "Autenticado",
+            help: "Sessao autenticada. Finalizando a conexao...",
+            badgeClass: "badge badge-pending",
+          };
+        }
+
+        if (state === "disconnected") {
+          return {
+            label: "Desconectado",
+            help: "Cliente desconectado. Tentando reconectar automaticamente.",
+            badgeClass: "badge badge-err",
+          };
+        }
+
+        if (state === "auth_failure" || state === "error") {
+          return {
+            label: "Falha",
+            help: "Falha de autenticacao/inicializacao. Aguarde novo QR.",
+            badgeClass: "badge badge-err",
+          };
+        }
+
+        return {
+          label: "Inicializando",
+          help: "Iniciando cliente do WhatsApp...",
+          badgeClass: "badge badge-pending",
+        };
+      }
+
+      async function refreshStatus() {
+        try {
+          const response = await fetch("/whatsapp/status", { cache: "no-store" });
+          if (!response.ok) {
+            throw new Error("Nao foi possivel obter status do WhatsApp.");
+          }
+
+          const data = await response.json();
+          const view = getStatusView(data.state, data.isReady);
+
+          isWhatsAppReady = !!data.isReady;
+          statusBadgeEl.className = view.badgeClass;
+          statusBadgeEl.textContent = view.label;
+          statusHelpEl.textContent = view.help;
+
+          if (data.qrCodeDataUrl) {
+            qrImageEl.src = data.qrCodeDataUrl;
+            qrBoxEl.classList.remove("hidden");
+          } else {
+            qrImageEl.removeAttribute("src");
+            qrBoxEl.classList.add("hidden");
+          }
+
+          btn.disabled = sendingInProgress || !isWhatsAppReady;
+        } catch (error) {
+          isWhatsAppReady = false;
+          statusBadgeEl.className = "badge badge-err";
+          statusBadgeEl.textContent = "Sem conexao";
+          statusHelpEl.textContent = `Erro ao consultar status: ${error.message}`;
+          qrImageEl.removeAttribute("src");
+          qrBoxEl.classList.add("hidden");
+          btn.disabled = true;
+        }
+      }
+
+      btn.addEventListener("click", async () => {
+        logEl.innerHTML = "";
+        sendingInProgress = true;
+        btn.disabled = true;
+
+        if (!isWhatsAppReady) {
+          log("WhatsApp ainda nao esta pronto. Aguarde conectar.", "err");
+          sendingInProgress = false;
+          btn.disabled = true;
+          return;
+        }
+
+        log("Iniciando disparo...");
+
+        let contatos;
+        try {
+          contatos = JSON.parse(contatosEl.value);
+          if (!Array.isArray(contatos)) throw new Error("JSON deve ser um array.");
+        } catch (error) {
+          log(`JSON invalido: ${error.message}`, "err");
+          sendingInProgress = false;
+          btn.disabled = !isWhatsAppReady;
+          return;
+        }
+
+        try {
+          log(`Enviando requisicao para ${contatos.length} contato(s)...`);
+          const response = await fetch("/enviar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mensagem: mensagemEl.value,
+              contatos,
+            }),
+          });
+
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.erro || "Falha ao enviar mensagens.");
+          }
+
+          log(`Processo finalizado. Sucesso: ${data.sucesso} | Falhas: ${data.falhas}`, "ok");
+          data.resultados.forEach((item) => {
+            if (item.sucesso) {
+              log(`OK -> ${item.nome || "Sem Nome"} (${item.numero})`, "ok");
+            } else {
+              log(`ERRO -> ${item.nome || "Sem Nome"} (${item.numero}): ${item.erro}`, "err");
+            }
+          });
+        } catch (error) {
+          log(`Erro: ${error.message}`, "err");
+        } finally {
+          sendingInProgress = false;
+          btn.disabled = !isWhatsAppReady;
+        }
+      });
+
+      refreshStatus();
+      setInterval(refreshStatus, 4000);
+    </script>
+  </body>
+</html>
